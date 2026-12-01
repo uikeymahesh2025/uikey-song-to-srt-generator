@@ -511,20 +511,24 @@ export function analyzeAudioBuffer(
       const linePrefix = isFirstSongLine ? "[VOCAL START] " : "";
 
       const proportion = blockWeights[li] / Math.max(1, blockTotalWeight);
-      const lineDuration = Math.max(0.8, proportion * blockDuration);
+      const isLastLineInBlock = li === blockLines.length - 1;
+      const remainingLines = blockLines.length - li;
+      const minReserve = (remainingLines - 1) * 0.25;
+      const maxAvailableEnd = Math.max(
+        blockCurrentPos + 0.2,
+        block.endSec - minReserve
+      );
 
-      let lineStart = blockCurrentPos;
-      let lineEnd = Math.min(lineStart + lineDuration, block.endSec);
+      const lineDuration = Math.max(0.3, proportion * blockDuration);
+      const lineStart = Math.min(blockCurrentPos, block.endSec - 0.2);
+      const rawLineEnd = isLastLineInBlock
+        ? block.endSec
+        : Math.min(lineStart + lineDuration, maxAvailableEnd);
 
-      if (lineEnd <= lineStart) {
-        lineEnd = Math.min(block.endSec, lineStart + 1.0);
-      }
-
-      // 50ms boundary buffer between cues
-      const cueEnd =
-        li === blockLines.length - 1
-          ? block.endSec
-          : Math.max(lineStart + 0.6, lineEnd - 0.05);
+      // 50ms boundary buffer between cues, clamped strictly within [lineStart + 0.2, block.endSec]
+      const cueEnd = isLastLineInBlock
+        ? Math.max(lineStart + 0.2, block.endSec - (isLastBlock ? 0 : 0.03))
+        : Math.max(lineStart + 0.2, Math.min(rawLineEnd - 0.05, maxAvailableEnd));
 
       entries.push({
         index: cueIndex++,
@@ -533,7 +537,9 @@ export function analyzeAudioBuffer(
         text: `${linePrefix}${lineText}`,
       });
 
-      blockCurrentPos = lineEnd;
+      blockCurrentPos = isLastLineInBlock
+        ? block.endSec
+        : Math.max(cueEnd + 0.02, rawLineEnd);
     }
 
     lineCursor += blockLineCount;
@@ -578,9 +584,11 @@ export function analyzeAudioBuffer(
   });
 
   const finalSrt = srtBlocks.join("\n\n") + "\n";
-  const safeBaseName = fileName
-    .replace(/\.[^/.]+$/, "")
-    .replace(/[^a-zA-Z0-9_-]/g, "_");
+  const safeBaseName =
+    fileName
+      .replace(/\.[^/.]+$/, "")
+      .replace(/[<>:"/\\|?*\s]+/g, "_")
+      .replace(/^_+|_+$/g, "") || "Song";
 
   notify("ready");
 

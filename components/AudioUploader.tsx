@@ -16,6 +16,7 @@ interface AudioUploaderProps {
   disabled?: boolean;
   onLoadDemo?: () => void;
   onTimeUpdate?: (currentTime: number, duration: number) => void;
+  seekRequest?: { time: number; seq: number } | null;
 }
 
 const SUPPORTED_EXTENSIONS = [".mp3", ".wav", ".m4a", ".aac", ".ogg"];
@@ -27,6 +28,7 @@ export const AudioUploader: React.FC<AudioUploaderProps> = ({
   disabled = false,
   onLoadDemo,
   onTimeUpdate,
+  seekRequest,
 }) => {
   const [isDragOver, setIsDragOver] = useState(false);
   const [formatError, setFormatError] = useState<string | null>(null);
@@ -55,6 +57,20 @@ export const AudioUploader: React.FC<AudioUploaderProps> = ({
       setDuration(0);
     }
   }, [selectedFile]);
+
+  // Handle external seek requests from ResultView timeline cards
+  useEffect(() => {
+    if (seekRequest && audioRef.current) {
+      audioRef.current.currentTime = Math.max(0, seekRequest.time);
+      setCurrentTime(Math.max(0, seekRequest.time));
+      if (audioRef.current.paused) {
+        audioRef.current
+          .play()
+          .then(() => setIsPlaying(true))
+          .catch(() => setIsPlaying(false));
+      }
+    }
+  }, [seekRequest]);
 
   const validateAndSetFile = (file: File) => {
     setFormatError(null);

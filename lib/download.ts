@@ -8,10 +8,13 @@ export function downloadSrtFile(
   filename: string,
   mimeType: string = "text/plain;charset=utf-8"
 ): void {
-  // Prepend UTF-8 Byte Order Mark (BOM) to enforce correct Hindi Devanagari rendering in media players
-  const contentWithBom = srtContent.startsWith("\uFEFF")
-    ? srtContent
-    : "\uFEFF" + srtContent;
+  const isSrt = !filename || filename.toLowerCase().endsWith(".srt");
+  // Prepend UTF-8 Byte Order Mark (BOM) for .srt to enforce Hindi Devanagari rendering in media players
+  const contentWithBom = isSrt
+    ? srtContent.startsWith("\uFEFF")
+      ? srtContent
+      : "\uFEFF" + srtContent
+    : srtContent;
 
   const blob = new Blob([contentWithBom], { type: mimeType });
   const urlHelper =
