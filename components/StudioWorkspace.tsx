@@ -11,6 +11,7 @@ import { ProcessingStage, AnalyzeResponse } from "@/lib/types";
 import { analyzeSong } from "@/lib/api";
 import { createDemoAudioFile, DEMO_LYRICS } from "@/lib/demoAudio";
 import { parseAnySubtitle, serializeSrt } from "@/lib/subtitleUtils";
+import { extractLyricsFromAudio, WhisperProgress } from "@/lib/whisperLyrics";
 import { Locale, LOCALES } from "@/lib/i18n";
 import {
   Wand2,
@@ -53,6 +54,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     "EDITED_SUBTITLES.srt"
   );
   const importFileRef = useRef<HTMLInputElement | null>(null);
+
+  // In-browser Whisper AI Audio-to-Lyrics extraction
+  const [isExtractingLyrics, setIsExtractingLyrics] = useState<boolean>(false);
+  const [extractLanguage, setExtractLanguage] = useState<string>("auto");
+  const [extractProgress, setExtractProgress] =
+    useState<WhisperProgress | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
 
@@ -199,6 +206,60 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     setSeekRequest((prev) => ({ time: timeSec, seq: (prev?.seq ?? 0) + 1 }));
   };
 
+  const handleExtractLyrics = async () => {
+    if (!audioFile || isExtractingLyrics || isProcessing) return;
+    setErrorMsg(null);
+    setIsExtractingLyrics(true);
+    setExtractProgress({
+      status: "decoding",
+      message: "Preparing local audio decoder...",
+    });
+
+    try {
+      const extracted = await extractLyricsFromAudio(audioFile, {
+        language: extractLanguage,
+        modelSize: "tiny",
+        onProgress: (info) => setExtractProgress(info),
+      });
+
+      setLyrics(extracted.text);
+
+      // If Whisper produced timestamped SRT cues, load them directly into ResultView too
+      if (extracted.srt.trim()) {
+        const baseName =
+          audioFile.name
+            .replace(/\.[^/.]+$/, "")
+            .replace(/[<>:"/\\|?*\s]+/g, "_")
+            .replace(/^_+|_+$/g, "") || "Song";
+        const cueCount = extracted.chunks.filter((c) => c.text.trim()).length;
+        setStage("ready");
+        setResult({
+          success: true,
+          srt: extracted.srt,
+          filename: `${baseName}_AI_LYRICS.srt`,
+          stats: {
+            duration_seconds: parseFloat(extracted.duration.toFixed(2)),
+            total_events: cueCount,
+            lyric_lines: cueCount,
+            instrumental_gaps: 0,
+            music_events: 0,
+          },
+        });
+      }
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Failed to extract lyrics from audio.";
+      setErrorMsg(
+        `AI Lyrics Extraction Error: ${msg}. Please ensure your browser has internet access for first-time model caching, or paste lyrics manually.`
+      );
+      setExtractProgress(null);
+    } finally {
+      setIsExtractingLyrics(false);
+    }
+  };
+
   return (
     <div className="min-h-screen flex flex-col cyber-bg text-gray-100 overflow-x-hidden">
       <Header onLoadDemo={handleLoadDemo} locale={locale} />
@@ -278,11 +339,17 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               seekRequest={seekRequest}
             />
 
-            {/* Step 2: Paste Original Lyrics */}
+            {/* Step 2: Paste Original Lyrics or Auto-Extract from Audio */}
             <LyricsInput
               lyrics={lyrics}
               onChange={setLyrics}
               disabled={isProcessing}
+              hasAudio={Boolean(audioFile)}
+              isExtracting={isExtractingLyrics}
+              extractProgress={extractProgress}
+              extractLanguage={extractLanguage}
+              onExtractLanguageChange={setExtractLanguage}
+              onExtractLyrics={handleExtractLyrics}
             />
 
             {/* Step 3: Generate Master SRT Action Card */}
